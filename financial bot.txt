@@ -1,0 +1,68 @@
+from flask import Flask, request, jsonify
+from ibm_watson import AssistantV2
+from ibm_cloud_sdk_core.authenticators import IAMAuthenticator
+import os
+
+app = Flask(__name__)
+
+# IBM Watson Assistant credentials
+WATSON_API_KEY = 'your-watson-api-key'
+WATSON_URL = 'your-watson-url'
+ASSISTANT_ID = 'your-assistant-id'
+
+authenticator = IAMAuthenticator(WATSON_API_KEY)
+assistant = AssistantV2(
+    version='2021-11-27',
+    authenticator=authenticator
+)
+assistant.set_service_url(WATSON_URL)
+
+# Session handling
+session_id = assistant.create_session(assistant_id=ASSISTANT_ID).get_result()['session_id']
+
+# Route for sending user message to Watson
+@app.route('/chat', methods=['POST'])
+def chat():
+    user_input = request.json.get('message')
+    user_type = request.json.get('user_type')  # 'student' or 'professional'
+
+    # Personalization example: tone or complexity
+    if user_type == 'student':
+        context_instructions = "Use simple language and examples for students learning personal finance."
+    else:
+        context_instructions = "Use professional tone and include investment-related terminology."
+
+    response = assistant.message(
+        assistant_id=ASSISTANT_ID,
+        session_id=session_id,
+        input={
+            'message_type': 'text',
+            'text': user_input,
+            'options': {'return_context': True}
+        },
+        context={
+            'global': {
+                'system': {
+                    'user_id': user_type
+                }
+            },
+            'skills': {
+                'main skill': {
+                    'user_defined': {
+                        'user_type': user_type,
+                        'tone_instructions': context_instructions
+                    }
+                }
+            }
+        }
+    ).get_result()
+
+    message = response['output']['generic'][0]['text']
+    return jsonify({'response': message})
+
+@app.route('/')
+def index():
+    return "Personal Finance Chatbot is running."
+
+if __name__ == '__main__':
+    app.run(debug=True)
